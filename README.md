@@ -11,5 +11,6 @@
 - 지형: Mapzen Terrain Tiles (SRTM, GMTED2010, ETOPO1 등)
 - 3D 그리기: [three.js](https://threejs.org/) r128 (MIT)
 - 글꼴: 나눔고딕, Fraunces (SIL Open Font License 1.1, `fonts/OFL-*.txt`)
+- 스티커 그림 '제주 친구들'(`stickers.js`): 이 앱을 위해 새로 그린 그림
 - 주소 검색: Esri ArcGIS World Geocoder (검색어만 Esri로 전송)
 - 기기 간 동기화: Google Firebase Realtime Database (켠 경우에만, 암호문만 전송)

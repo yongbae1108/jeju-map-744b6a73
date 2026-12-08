@@ -58,7 +58,7 @@ const ptList = (a, n) => Array.isArray(a) ? a.filter(p => Array.isArray(p) && p.
 const airOf = o => o && ptList(o.path, 3).length > 1 ? {path: ptList(o.path, 3), taxi: ptList(o.taxi, 2)} : null;
 // Saved trips outlive app updates: every stored trip carries the schema version it was written with, older versions are
 // migrated step by step here, and fields this version does not know are kept so an update never drops them.
-const APP_VERSION = '2026.11.27-11', SCHEMA = 2;
+const APP_VERSION = '2026.12.07-1', SCHEMA = 2;
 let bootSec = '', dataSec = '';
 const MIGRATE = {
   1: o => { o.air = o.air !== false; return o; }      // v1 (before 2026-11-27): no airport flights yet -> on by default
@@ -76,7 +76,9 @@ const extra = (o, known) => {
 };
 // how a stop is reached from the one before ('' = car): also the vehicle that moves in the playback
 const BY = ['bus', 'walk', 'bike', 'ferry', 'plane'];
-const STOP_KEYS = ['id', 'name', 'lat', 'lon', 'time', 'stay', 'memo', 'dep', 'coast', 'by', 'stroll', 'walk', 'airIn', 'airOut', 'done', 'doneAt'];
+// arrival stickers (stickers.js): eight friends of Jeju; a stop may name the one it gets (stk), else the place decides
+const STK = window.STICKERS || {order: []};
+const STOP_KEYS = ['id', 'name', 'lat', 'lon', 'time', 'stay', 'memo', 'dep', 'coast', 'by', 'stroll', 'walk', 'airIn', 'airOut', 'done', 'doneAt', 'stk'];
 // every stop carries a short id that stays with it when it moves; photos (kept outside the trip) point at it
 const newId = () => Math.random().toString(36).slice(2, 10).padEnd(8, '0');
 let idsAdded = false;
@@ -98,6 +100,7 @@ function sanitizeTrip(o){
       stay: typeof s.stay === 'number' && Number.isInteger(s.stay) && s.stay >= 0 && s.stay <= 720 ? s.stay : null,
       // checked off on the day itself ('오늘'), with the time it was checked
       done: s.done === true, doneAt: s.done === true && /^\d{2}:\d{2}$/.test(s.doneAt) ? s.doneAt : '',
+      stk: STK.order.includes(s.stk) ? s.stk : '',
       lat: clamp(+s.lat, T.lat1, T.lat0), lon: clamp(+s.lon, T.lon0, T.lon1),
       time: /^\d{2}:\d{2}$/.test(s.time) ? s.time : '', memo: String(s.memo || '').slice(0, 200),
       // how this stop is reached from the one before: '' car (default), 'bus', 'walk', 'bike', 'ferry', 'plane'; coast = car along the coast
@@ -1532,6 +1535,7 @@ function rebuildScene(){
         onclick: () => selectStop(d, i, true)}, h('span', {class: 'num'}, String(i + 1)), img, nm);
       labelsEl.append(el);
       pins.push({d, i, pos, stem, dot, el, w: nm.offsetWidth + 18 + (img ? 30 : 0), anchor: new THREE.Vector3()});
+      pinSticker(pins[pins.length - 1], s);
     });
     // the day's route: each leg densified so it can be draped on the terrain
     const L = [];
@@ -2472,6 +2476,9 @@ function openStop(d, i){
       field('메모', h('textarea', {class: 'in', id: fid(), maxLength: 200, placeholder: '예: 점심, 예약 12시, 입장료 확인', onchange: upd('memo', 200)}, s.memo)),
       i > 0 ? h('h3', {class: 'group-h'}, '여기까지 오는 방법') : null,
       i > 0 ? modeBox : null,
+      STK.order.length ? h('h3', {class: 'group-h'}, '도착 스티커') : null,
+      STK.order.length ? h('div', {class: 'group'}, stickerPicker(s),
+        h('p', {class: 'hint'}, '여행 날 도착 체크를 하면 붙는 스티커입니다. ‘자동’은 장소에 어울리는 친구를 고릅니다.')) : null,
       h('label', {class: 'switch'}, h('span', null, h('b', null, '걸어서 둘러보기'), h('span', {class: 'hint'}, '이 장소 주변 산책로를 걷는 동선을 지도와 재생에 넣습니다.')),
         h('input', {type: 'checkbox', checked: !!s.stroll, onchange: e => {
           s.stroll = e.target.checked; commit(true);
@@ -2614,6 +2621,10 @@ function openTrip(){
           h('span', {class: 'hint'}, '첫 장소 앞에 제주공항 도착을, 마지막 장소 뒤에 제주공항 출발을 넣습니다. 동선 재생은 비행기로 시작하고 끝납니다.')),
         h('input', {type: 'checkbox', checked: trip.air, onchange: e => { trip.air = e.target.checked; commit(true); }})),
       h('h3', {class: 'group-h'}, '기기 간 동기화'), syncBox(),
+      STK.order.length ? h('h3', {class: 'group-h'}, '제주 도감') : null,
+      STK.order.length ? h('div', {class: 'group'},
+        h('button', {class: 'btn', type: 'button', html: stkSvg('dol', 26) + '<span>도감 보기 · 친구 ' + STK.order.filter(k => bookData()[k].length).length + ' / ' + STK.order.length + '</span>', onclick: () => openBook(openTrip)}),
+        h('p', {class: 'hint'}, '여행 날 도착 체크를 하면 장소에 어울리는 제주 친구가 스티커로 붙고, 도감에 모입니다.')) : null,
       h('h3', {class: 'group-h'}, '일정 보내기·받기'),
       h('div', {class: 'group'},
         h('button', {class: sync.cfg ? 'btn' : 'btn primary', type: 'button', html: IC.link + '<span>링크로 일정 보내기</span>', onclick: shareTrip}),
@@ -2838,8 +2849,10 @@ function daySection(d){
     const li = h('li', {'data-i': i});
     // on the day itself the drag handle gives its place to an arrival check
     let lead;
-    if (todayHere) lead = h('button', {class: 'check', type: 'button', role: 'checkbox', 'aria-checked': String(s.done), html: IC.check,
-      'aria-label': s.name + ' 도착 체크', title: s.done ? '도착 체크 풀기' : '도착 체크', onclick: () => checkIn(d, i, !s.done)});
+    const sk = s.done && STK.order.length ? stickerOf(s) : '';
+    if (todayHere) lead = h('button', {class: 'check' + (sk ? ' stuck' : '') + (sk && s.id === stkPop ? ' pop' : ''), type: 'button', role: 'checkbox', 'aria-checked': String(s.done),
+      html: sk ? stkSvg(sk, 34) : IC.check,
+      'aria-label': s.name + ' 도착 체크' + (sk ? ' (' + STK[sk].name + ' 스티커)' : ''), title: s.done ? '도착 체크 풀기' : '도착 체크', onclick: () => checkIn(d, i, !s.done)});
     else {
       lead = h('span', {class: 'handle', html: IC.grip, title: '끌어서 순서 바꾸기', 'aria-hidden': 'true'});
       lead.addEventListener('pointerdown', e => sortStart(e, d, li, lead));
@@ -2850,6 +2863,7 @@ function daySection(d){
         h('button', {class: 'card-main', type: 'button', onclick: () => selectStop(d, i, true)},
           h('span', {class: 'n'}, String(i + 1)),
           h('span', {class: 's-main'}, h('span', {class: 's-name'}, s.name), memo ? h('span', {class: 's-memo'}, memo) : null, late),
+          sk && !todayHere ? h('span', {class: 's-stk', title: STK[sk].name + ' 스티커', html: stkSvg(sk, 30)}) : null,
           s.time ? h('span', {class: 's-time'}, timeText(s))
             : i > 0 && pl ? h('span', {class: 's-time eta', title: '예상 도착 시각'}, '~' + clock(pl.eta)) : null),
         h('button', {class: 'icon-btn', type: 'button', html: IC.edit, 'aria-label': s.name + ' 고치기', title: '고치기', onclick: () => openStop(d, i)}),
@@ -2976,6 +2990,83 @@ const dayEnd = d => { const st = trip.days[d] ? trip.days[d].stops : []; if (st.
 function saveTrip(){ if (!store.set(TRIP_KEY, JSON.stringify(trip))) toast('이 브라우저에 일정을 저장하지 못했습니다. 개인정보 보호 모드인지 확인해 주세요.'); syncLocal(); }
 const countStops = t => t.days.reduce((a, x) => a + x.stops.length, 0);
 
+/* ================= arrival stickers (제주 친구들) and the 도감 ================= */
+// A stop checked off on the day gets a sticker: one of eight friends (stickers.js), picked by what the place is, or the
+// one chosen in the stop's editor (s.stk). The 도감 counts the stickers on this trip. They ride in the trip, so a
+// synced device shows them too.
+const STK_ISLES = [[33.488, 33.530, 126.930, 126.978], [33.108, 33.128, 126.258, 126.278], [33.158, 33.182, 126.258, 126.288], [33.400, 33.416, 126.218, 126.238]];   // 우도, 마라도, 가파도, 비양도
+const STK_NAME = [['dol', /숙소|호텔|펜션|리조트|게스트하우스|민박|스테이|렌터카/],
+  ['baengnok', /한라산|백록담|성판악|관음사|영실|어리목|윗세오름|돈내코|어승생/],
+  ['bong', /시장|식당|카페|맛집|국수|흑돼지|횟집|회센터|빵|베이커리|감귤|귤밭|농장|해장국/],
+  ['sumbi', /포구|항구|선착장|해녀|여객터미널|방파제|등대|[가-힣]항$/],
+  ['parang', /해변|해수욕장|해안|바다|돌고래|주상절리|용머리|코지|쇠소깍|백사/],
+  ['jorang', /오름|목장|승마|조랑말|초원|일출봉|[가-힣]봉$/],
+  ['dongbaek', /숲|수목원|정원|휴양림|곶자왈|동백|식물원|꽃|비자림|사려니|폭포|계곡/]];
+const STK_CAT = {};
+for (const [k, cats] of [['bong', '시장 카페 음식점 빵집 술집 농산물 쇼핑 기념품 마트 상점 편의점 주류'], ['sumbi', '항구 여객터미널 수산물 등대'],
+  ['parang', '해변 해안 절벽 섬 바위'], ['jorang', '오름·봉우리 승마장'], ['dongbaek', '숲 정원 공원 자연 나무 습지 계곡 폭포 샘·못']]) for (const c of cats.split(' ')) STK_CAT[c] = k;
+const stkCache = new Map();
+function autoSticker(s){
+  const key = s.name + '|' + s.lat.toFixed(4) + ',' + s.lon.toFixed(4);
+  if (stkCache.has(key)) return stkCache.get(key);
+  let r = '';
+  if (STK_ISLES.some(([a, b, c, e]) => s.lat >= a && s.lat <= b && s.lon >= c && s.lon <= e)) r = 'ttangkong';
+  else if (gridM(toX(s.lon), toZ(s.lat)) >= 900) r = 'baengnok';
+  else if (!/공항/.test(s.name)) { const m = STK_NAME.find(([, re]) => re.test(s.name)); if (m) r = m[0]; }
+  if (!r) {
+    // the nearest known place: shops and restaurants stand everywhere, so they count only when it is this very place
+    const p = nearestPlace(s.lat, s.lon, 0.12), k = p && STK_CAT[CATS[p.cat]];
+    r = k && (k !== 'bong' || p.name.includes(s.name) || s.name.includes(p.name)) ? k : 'dol';
+  }
+  stkCache.set(key, r);
+  return r;
+}
+const stickerOf = s => STK[s.stk] ? s.stk : autoSticker(s);
+const stkSvg = (k, px, cls) => STK[k] ? '<svg class="stk' + (cls ? ' ' + cls : '') + '" viewBox="0 0 200 200" width="' + px + '" height="' + px + '" aria-hidden="true">' + STK[k].svg + '</svg>' : '';
+let stkPop = '';                         // the stop just checked: its sticker lands with a small thump
+// the sticker on a stop's map pin (a photo, when there is one, keeps that place)
+function pinSticker(q, s){
+  const old = q.el.querySelector('.ps');
+  if (old) { old.remove(); q.w -= 22; }
+  if (s.done && STK.order.length && !q.el.querySelector('.ph')) { q.el.querySelector('.nm').before(h('span', {class: 'ps', html: stkSvg(stickerOf(s), 26)})); q.w += 22; }
+  dirty = true;
+}
+function bookData(){
+  const m = {};
+  for (const k of STK.order) m[k] = [];
+  for (const day of trip.days) for (const s of day.stops) if (s.done && m[stickerOf(s)]) m[stickerOf(s)].push(s.name);
+  return m;
+}
+function openBook(back){
+  openView('book', v => {
+    const m = bookData(), got = STK.order.filter(k => m[k].length).length, total = STK.order.reduce((a, k) => a + m[k].length, 0);
+    put(v, vhead('제주 도감', typeof back === 'function' ? back : null),
+      h('p', {class: 'book-sum'}, h('b', null, '친구 ' + got + ' / ' + STK.order.length), ' · 스티커 ' + total + '장'),
+      h('p', {class: 'hint', style: 'margin-bottom:14px'}, total ? '도착 체크를 한 장소마다 어울리는 친구가 스티커로 붙습니다. 이 여행에서 모은 스티커입니다.'
+        : '여행 날 ‘오늘’ 화면에서 도착 체크를 하면, 장소에 어울리는 친구가 스티커로 붙습니다.'),
+      h('ul', {class: 'book'}, STK.order.map(k => {
+        const f = STK[k], a = m[k];
+        return h('li', {class: a.length ? 'got' : 'not'},
+          h('span', {class: 'b-art', html: stkSvg(k, 88, 'lg')}),
+          a.length ? h('span', {class: 'b-n', 'aria-label': a.length + '장'}, '×' + a.length) : null,
+          h('b', {class: 'b-name'}, f.name, h('small', null, ' ' + f.kind)),
+          h('span', {class: 'b-where'}, a.length ? a.slice(0, 2).join(', ') + (a.length > 2 ? ' 외 ' + (a.length - 2) + '곳' : '') : '만나는 곳: ' + f.where));
+      })));
+  });
+}
+// the sticker chooser in the stop's editor: 자동 (by the place) or one of the eight
+function stickerPicker(s){
+  const box = h('div', {class: 'stk-pick', role: 'radiogroup', 'aria-label': '도착 스티커'});
+  const fill = () => {
+    box.textContent = '';
+    put(box, [''].concat(STK.order).map(k => h('button', {class: 'stk-opt', type: 'button', role: 'radio', 'aria-checked': String((s.stk || '') === k),
+      html: stkSvg(k || autoSticker(s), 38) + '<span>' + (k ? STK[k].name : '자동') + '</span>',
+      onclick: () => { s.stk = k; commit(true); fill(); }})));
+  };
+  fill();
+  return box;
+}
+
 /* ================= today: the day of the trip that is today ================= */
 // During the trip the app opens on today's day: the next stop sits in the peek line with the distance from the phone,
 // and each stop can be checked off on arrival. Without dates, a day can be picked as 'today' from its editor.
@@ -3013,11 +3104,17 @@ function checkIn(d, i, on){
   s.done = on; s.doneAt = on ? clock(nowMin()) : '';
   saveTrip();
   if (state.sel && state.sel.d === d && state.sel.i === i) state.sel = null;
+  stkPop = on ? s.id : '';
   me.route = null; renderPanel();
+  stkPop = '';
+  const q = pins.find(x => x.d === d && x.i === i);
+  if (q) pinSticker(q, s);
   if (me.fix) meMoved();
   if (!on) return;
-  const nx = trip.days[d].stops.find(x => !x.done);
-  toast('‘' + s.name + '’ 도착 체크했습니다.' + (nx ? ' 다음은 ‘' + nx.name + '’입니다.' : ' 오늘 일정을 모두 마쳤습니다.'), '되돌리기', () => checkIn(d, i, false));
+  const nx = trip.days[d].stops.find(x => !x.done), f = STK[stickerOf(s)];
+  const first = !!f && bookData()[stickerOf(s)].length === 1;       // a friend met for the first time on this trip
+  toast('‘' + s.name + '’ 도착 체크했습니다.' + (f ? (first ? ' 새 친구 ‘' : ' ‘') + f.name + '’ 스티커를 붙였습니다.' : '') +
+    (nx ? ' 다음은 ‘' + nx.name + '’입니다.' : ' 오늘 일정을 모두 마쳤습니다.'), first ? '도감 보기' : '되돌리기', first ? () => openBook() : () => checkIn(d, i, false), first ? 8000 : 0);
 }
 function renderTodayPeek(pk){
   const d = state.todayDay, st = trip.days[d].stops, k = st.findIndex(s => !s.done);
@@ -3939,7 +4036,15 @@ addEventListener('appinstalled', () => { pwa.install = null; toast('홈 화면�
 // Newest first. Someone who used an earlier version (a trip saved here, or the installed app) sees the newest note once,
 // after the update has opened; a first visit marks it seen without showing it. 여행 정보 can show it again.
 const SEEN_KEY = 'jejumap.seen';
-const NEWS = [{v: '2026.11.27-11', kick: '이번 업데이트', title: '새 기능: 기기 간 동기화',
+const NEWS = [{v: '2026.12.07-1', kick: '이번 업데이트', title: '새 기능: 도착 스티커와 제주 도감',
+  body: '여행 날 도착 체크를 하면 장소에 어울리는 제주 친구가 스티커로 붙습니다. 친구는 모두 여덟입니다.',
+  art: () => h('div', {class: 'news-art', html: STK.order.map(k => stkSvg(k, 34)).join('')}),
+  steps: [['여행 날 ', '오늘', ' 화면에서 도착한 장소의 동그라미를 누르면 스티커가 붙습니다.'],
+    ['모은 스티커는 ', '여행 정보 → 제주 도감', '에서 봅니다.'],
+    ['다른 친구로 바꾸려면 장소의 ', '고치기 → 도착 스티커', '에서 고릅니다.']],
+  note: '바다에는 파랑이, 시장에는 봉이처럼 장소에 맞춰 자동으로 고릅니다. 동기화로 연결된 기기에도 함께 붙습니다.',
+  go: '도감 보기', fn: () => openBook()},
+ {v: '2026.11.27-11', kick: '이번 업데이트', title: '새 기능: 기기 간 동기화',
   body: '휴대폰과 PC처럼 여러 기기에서 같은 일정을 쓸 수 있습니다. 한 곳에서 고치면 다른 기기에도 몇 초 안에 반영됩니다.',
   steps: [['일정이 들어 있는 기기에서 ', '여행 정보 → 기기 간 동기화 → 동기화 켜기', '를 누릅니다.'],
     ['', '다른 기기 연결 링크 보내기', '로 링크를 다른 기기에 보냅니다.'],
@@ -3949,7 +4054,7 @@ const NEWS = [{v: '2026.11.27-11', kick: '이번 업데이트', title: '새 기�
 function showNews(){
   const n = NEWS[0];
   store.set(SEEN_KEY, n.v);
-  const more = h('div', null,
+  const more = h('div', null, n.art ? n.art() : null,
     h('ol', {class: 'news-steps'}, n.steps.map(([a, b, c]) => h('li', null, a, h('b', null, b), c))),
     h('p', {class: 'news-note'}, n.note));
   ask(n.title, n.body, n.go, n.fn, null, {kick: n.kick, more, no: '닫기'});
@@ -4074,7 +4179,7 @@ window.__jeju = {cam, goal, state, mover, get mode(){ return moverMode; }, get p
   // today, location, directions, reordering, links, photos
   setToday, checkIn, todayIndex, me, dayPlan, openOrder, costMatrix, bestOrder, pathCost, kakaoUrl, naverPath, openNav,
   packTrip, unpackTrip, linkCode, receiveLink, makeLink, shareTrip, openPaste, restoreBefore,
-  showNews, get seen(){ return store.get(SEEN_KEY); },
+  showNews, get seen(){ return store.get(SEEN_KEY); }, stickerOf, autoSticker, openBook, bookData,
   sync: {get cfg(){ return sync.cfg; }, get latest(){ return sync.latest && {id: sync.latest.id, h: sync.latest.h}; }, get status(){ return syncText()[0]; },
     get stream(){ return sync.es ? sync.es.readyState : -1; }, get mine(){ return !!(sync.mine || store.get(SYNC_MINE_KEY)); }, get busy(){ return syncBusy(); },
     enable: syncEnable, join: syncJoin, code: syncCode, link: () => sync.cfg && syncLink(sync.cfg), off: syncOff, rotate: syncRotate, restoreMine: syncRestoreMine},

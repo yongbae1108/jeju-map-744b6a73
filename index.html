@@ -389,6 +389,36 @@ body.sheet-full #ctl,body.sheet-full #hud{visibility:hidden}
 .scrim.stack .row{grid-template-columns:1fr}
 .scrim.stack #askYes{order:-2}
 .scrim.stack #askAlt{order:-1}
+/* ---------- arrival stickers (제주 친구들) and the 도감 ---------- */
+/* a white edge and a small shadow make the drawing a die-cut sticker */
+.stk{flex:none;display:block;filter:drop-shadow(1.5px 0 0 #fff) drop-shadow(-1.5px 0 0 #fff) drop-shadow(0 1.5px 0 #fff) drop-shadow(0 -1.5px 0 #fff) drop-shadow(0 1px 1.5px rgba(60,40,10,.3))}
+.stk.lg{filter:drop-shadow(3px 0 0 #fff) drop-shadow(-3px 0 0 #fff) drop-shadow(0 3px 0 #fff) drop-shadow(0 -3px 0 #fff) drop-shadow(0 3px 4px rgba(60,40,10,.28))}
+.check.stuck::before{display:none}
+.check.stuck .stk{grid-area:1/1;transform:rotate(-6deg)}
+.check.pop .stk{animation:stick .45s var(--ease)}
+@keyframes stick{from{opacity:0;transform:rotate(10deg) scale(1.9)}60%{opacity:1;transform:rotate(-9deg) scale(.92)}}
+.s-stk{flex:none;transform:rotate(-6deg)}
+.pin .ps{flex:none;margin:-4px -4px -4px -6px}
+.pin.dim .ps,.pin.noname .ps{display:none}
+.btn .stk{margin:-4px 0}
+.stk-pick{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.stk-opt{display:grid;justify-items:center;gap:2px;min-height:64px;padding:6px 2px 5px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--card);
+  font-size:12px;font-weight:600;color:var(--ink-soft)}
+.stk-opt[aria-checked="true"]{border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal);color:var(--teal-deep)}
+.book-sum{margin:0 0 4px;font-size:15px}
+.book{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.book li{position:relative;display:grid;justify-items:center;align-content:start;gap:2px;padding:16px 10px 12px;border:1px solid var(--line);border-radius:var(--r);
+  background:var(--paper-deep);text-align:center}
+.book li:nth-child(odd) .stk{transform:rotate(-4deg)}
+.book li:nth-child(even) .stk{transform:rotate(3deg)}
+.book .b-art{margin-bottom:6px}
+.book .b-name{font-size:16px}
+.book .b-name small{font-size:12px;font-weight:600;color:var(--ink-soft)}
+.book .b-where{font-size:12px;line-height:1.45;color:var(--ink-soft);overflow-wrap:anywhere}
+.book .b-n{position:absolute;top:8px;right:12px;font-family:var(--serif-en);font-style:italic;font-weight:600;font-size:18px;color:var(--terra)}
+.book .not{background:none;border-style:dashed}
+.book .not .stk{filter:brightness(0) opacity(.13)}
+.news-art{display:flex;justify-content:space-between;margin:2px 0 14px}
 /* the what's-new notice: the same dialog, a little wider, with numbered steps */
 .scrim.news .dialog{width:min(380px,100%);max-height:100%;overflow:auto}
 .scrim.news #askBody{margin-bottom:12px;color:var(--ink);font-size:15px}
@@ -505,6 +535,7 @@ body.sheet-full #ctl,body.sheet-full #hud{visibility:hidden}
 <div id="fatal" hidden></div>
 
 <script src="three.min.js"></script>
+<script src="stickers.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
